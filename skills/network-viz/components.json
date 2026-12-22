@@ -1,0 +1,171 @@
+{
+ "source": {"repo": "https://github.com/ammaralzeno/fibonacci_neural_sde", "commit": "8cbf973"},
+ "tours": {
+  "single": ["window", "fib", "encoder", "state", "gate", "bounce", "break", "hover", "mixer", "output", "rollout", "nll", "gate_reward", "total_loss"],
+  "joint": ["j_windows", "j_encoder", "j_context", "j_state", "j_heads", "j_corr", "j_cov", "j_output", "j_nll"]
+ },
+ "components": {
+  "window": {
+   "title": "Price window",
+   "step": "The model reads the last 252 daily closing prices, scaled so that the lowest is 0 and the highest is 1.",
+   "summary": "One year of daily adjusted closing prices for one stock. Each window is scaled by its own minimum and range, so the model sees the shape of the path and not the price level. The next price is scaled with the same two numbers.",
+   "math": [
+    {"tex": "x_s=\\frac{P_s-\\min P}{\\max P-\\min P},\\qquad s=t-251,\\dots,t", "note": "Min-max scaling per window"}
+   ],
+   "shapes": [
+    ["x", "252"]
+   ],
+   "code": [
+    {"label": "Scaling", "file": "amgm/data/neural_SDE.py", "lines": [177, 184], "anchor": "price_windows = (price_windows - pw_min) / pw_range"},
+    {"label": "Window slicing", "file": "amgm/data/neural_SDE.py", "lines": [135, 165], "anchor": "price_windows[i] = values[start:test_idx + 1]"}
+   ],
+   "paper": "sec:enhanced_gating",
+   "issues": [
+    ["KI-D1", "Windows start one day apart and share 251 of 252 days. A random train and validation split is therefore close to in-sample."]
+   ]
+  },
+  "fib": {
+   "title": "Fibonacci distances",
+   "step": "The seven Fibonacci levels run out of the chart. Each one reports how far today’s price is above or below it.",
+   "summary": "Seven levels divide the range of the window at the Fibonacci ratios. The feature for a level is the signed distance from today’s price to it, as a share of the range. The nearest level decides which way the Bounce expert pushes.",
+   "math": [
+    {"tex": "L_k=\\min x+r_k\\,\\delta,\\quad r=(0,\\,.236,\\,.382,\\,.5,\\,.618,\\,.786,\\,1)", "note": "Levels, with δ the range of the window"},
+    {"tex": "f_k=\\frac{x_t-L_k}{\\delta}=x_t-r_k", "note": "After scaling, δ = 1 and the lowest price is 0"},
+    {"tex": "L^*=\\arg\\min_{L_k}|x_t-L_k|", "note": "Nearest level"}
+   ],
+   "shapes": [
+    ["f", "7"]
+   ],
+   "code": [
+    {"label": "Levels", "file": "amgm/utils/common.py", "lines": [9, 34], "anchor": "0.236 * delta"},
+    {"label": "Distances", "file": "amgm/data/neural_SDE.py", "lines": [167, 174], "anchor": "features = (last_price - fib_levels)"}
+   ],
+   "paper": "sec:enhanced_gating",
+   "issues": [
+    ["KI-G1", "All seven features equal today’s position minus a constant. They hold one number, and the window already contains it. The gate’s own features (volatility-scaled distances) were added for this reason."]
+   ]
+  },
+  "encoder": {
+   "title": "Encoder",
+   "step": "A small network compresses the 252 prices into a short summary of the path.",
+   "summary": "Two fully connected layers with ReLU turn the window into the vector Z. This is the only part that reads the full history. Darker cells are more active; ReLU leaves many at exactly zero.",
+   "math": [
+    {"tex": "e=\\mathrm{ReLU}(W_1x+b_1)", "note": "First layer"},
+    {"tex": "Z=\\mathrm{ReLU}(W_2\\,e+b_2)", "note": "Second layer, the path summary"}
+   ],
+   "shapes": [
+    ["x to e", "252 to 64"],
+    ["e to Z", "64 to 32"]
+   ],
+   "probes": [
+    ["encoder.0", "out", 64],
+    ["encoder", "out", 32]
+   ],
+   "modules": ["encoder"],
+   "params": {"single_h": 18272, "single_features": 18272},
+   "code": [
+    {"label": "Layers", "file": "amgm/models/mlp.py", "lines": [200, 204], "anchor": "self.encoder = nn.Sequential(*layers)"},
+    {"label": "Call", "file": "amgm/models/mlp.py", "lines": [253, 253], "anchor": "Z_t = self.encoder(x_hist)"}
+   ],
+   "paper": "sec:enhanced_gating",
+   "issues": [
+    ["", "Layer sizes differ between runs: 64-32 here, 32-16 in the default configs. State the sizes next to every result."]
+   ]
+  },
+  "state": {
+   "title": "State h",
+   "step": "Path summary and Fibonacci distances are joined into one state. All six expert networks read it.",
+   "summary": "The path summary Z and the seven distances, one after the other. Every expert reads this same vector. The original gate reads it too.",
+   "math": [
+    {"tex": "h=[\\,Z\\;\\Vert\\;f\\,]", "note": "Concatenation"}
+   ],
+   "shapes": [
+    ["h", "32 + 7 = 39"]
+   ],
+   "probes": [
+    ["mu_bounce_head", "in", 39]
+   ],
+   "code": [
+    {"label": "Concatenation", "file": "amgm/models/mlp.py", "lines": [256, 256], "anchor": "h = torch.cat([Z_t, f_t], dim=1)"}
+   ],
+   "paper": "sec:enhanced_gating",
+   "issues": []
+  },
+  "gate": {
+   "title": "Gating network",
+   "step": "The gate decides how much each expert counts today. It returns three weights that add up to 1.",
+   "summary": "The gate looks at the market state and gives a weight to each of the three experts. All experts always run, and the weights only blend them. Click the parts inside the gate for each step.",
+   "math": [
+    {"tex": "\\ell=\\mathrm{GateHead}(u),\\qquad \\pi=\\mathrm{softmax}(\\ell/T)", "note": "u is the gate input, T the temperature"},
+    {"tex": "\\frac{\\partial\\mathcal L}{\\partial\\pi_k}=\\frac{\\sigma_k^2}{2\\sigma^2}\\Bigl(1-\\frac{r^2}{\\sigma^2}\\Bigr)-\\frac{r\\,\\mu_k}{\\sigma^2}", "note": "Gradient of the loss for one weight, r = Δx − μ. Drifts are tiny next to σ, so the first term dominates and the gate mostly learns volatility"}
+   ],
+   "shapes": [
+    ["u", "39 for h, 14 for price features"],
+    ["π", "3"]
+   ],
+   "probes": [
+    ["gate_head", "out", 3]
+   ],
+   "modules": ["gate_head"],
+   "params": {"single_h": 9731, "single_features": 6531, "joint": 9731},
+   "code": [
+    {"label": "GateHead", "file": "amgm/models/mlp.py", "lines": [140, 167], "anchor": "class GateHead(nn.Module)"},
+    {"label": "Call", "file": "amgm/models/mlp.py", "lines": [259, 265], "anchor": "pi = F.softmax(self.gate_head(gate_in) / self.gate_temperature"}
+   ],
+   "paper": "sec:enhanced_gating",
+   "issues": [
+    ["", "On held-out data the gate matches Bounce, Break and Hover events no better than chance (balanced accuracy 0.344 against 0.333). Read the weights as a volatility blend, not as event detection."],
+    ["KI-G3", "The loss only sees the blended result. A small weight on a strong expert and a large weight on a weak one give the same prediction."]
+   ]
+  },
+  "gate_inputs": {
+   "title": "Gate inputs",
+   "step": "",
+   "summary": "What the gate looks at is a setting. The original gate reads the state h. The newer one reads 14 features made from the price window. The experts read h in every case. Bars show today’s values, up for positive and down for negative.",
+   "math": [
+    {"tex": "u=\\begin{cases}h&\\texttt{h}\\\\ g&\\texttt{features}\\\\ [\\,h\\,\\Vert\\,g\\,]&\\texttt{h+features}\\end{cases}", "note": "The three input modes"},
+    {"tex": "d_k=\\mathrm{clip}\\!\\left(\\frac{x_t-L_k}{\\sigma_{20}},\\pm5\\right)", "note": "Distance to each level in units of 20-day volatility (7 features)"},
+    {"tex": "a=-\\operatorname{sign}(x_t-L^*)\\operatorname{sign}(x_t-x_{t-1})", "note": "Approach: +1 when moving towards the nearest level"},
+    {"tex": "v_q=\\mathrm{clip}\\!\\left(\\frac{x_t-x_{t-q}}{\\sigma_{20}\\sqrt q},\\pm5\\right),\\; q\\in\\{1,5,10\\}", "note": "Velocity over 1, 5 and 10 days"},
+    {"tex": "\\log\\frac{\\sigma_{20}}{\\sigma_{60}},\\qquad \\log\\frac{\\delta}{\\sigma_{20}\\sqrt{252}}", "note": "Volatility ratio, and range against volatility. The control set vol_only has just these two"},
+    {"tex": "\\frac{1}{20}\\,\\#\\{\\text{days in a row with }|x_s-L^*|\\le0.02\\,\\delta\\}", "note": "Time spent at the level, capped at 20 days"}
+   ],
+   "shapes": [
+    ["h", "39"],
+    ["g, price_v1", "14"],
+    ["g, vol_only", "2"]
+   ],
+   "code": [
+    {"label": "Feature set", "file": "amgm/models/neural_SDE/gate_features.py", "lines": [63, 99], "anchor": "def price_v1("},
+    {"label": "Input modes", "file": "amgm/models/mlp.py", "lines": [259, 264], "anchor": "gate_in = self.gate_features(x_hist)"}
+   ],
+   "paper": "sec:enhanced_gating",
+   "issues": [
+    ["", "With price features and the regional-variance reward, the split between experts is the same for every seed, but it follows price bands. The two volatility features alone match it on the event metrics."]
+   ]
+  },
+  "swiglu": {
+   "title": "SwiGLU layer",
+   "step": "",
+   "summary": "Two linear layers read the same input. One passes through Swish and acts as a soft switch, the other carries the values. They are multiplied unit by unit, so each of the 64 units can turn itself up or down depending on the input. Layer norm then brings the result to a common scale.",
+   "math": [
+    {"tex": "\\mathrm{Swish}(z)=\\frac{z}{1+e^{-z}}", "note": "Also called SiLU"},
+    {"tex": "q=\\mathrm{LN}\\bigl(\\mathrm{Swish}(W_gu+b_g)\\odot(W_vu+b_v)\\bigr)", "note": "⊙ multiplies unit by unit"}
+   ],
+   "shapes": [
+    ["q", "64"]
+   ],
+   "probes": [
+    ["gate_head.fc_gate", "out", 64],
+    ["gate_head.norm1", "out", 64]
+   ],
+   "modules": ["gate_head.fc_gate", "gate_head.fc_value", "gate_head.norm1"],
+   "params": {"single_h": 5248, "single_features": 2048, "joint": 5248},
+   "code": [
+    {"label": "SwiGLU", "file": "amgm/models/mlp.py", "lines": [160, 161], "anchor": "F.silu(self.fc_gate(x)) * self.fc_value(x)"}
+   ],
+   "paper": "sec:enhanced_gating",
+   "issues": []
+  }
+ }
+}
