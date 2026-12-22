@@ -15,7 +15,7 @@ Paths are relative to `fibonacci_neural_sde/`.
 
   `price_v1` has 14 features: volatility-scaled distances to the 7 levels, an approach indicator, velocity over 1, 5 and 10 days, `log(σ20/σ60)`, log range over volatility, and days in the ±0.02 zone. `vol_only` keeps the two volatility features and serves as the control. Both are causal and need a window of at least 61 days.
 - Network: `GateHead` (140-167), SwiGLU(64) → LN → residual → LN → Linear(3).
-- Output: `pi = softmax(logits / T)` (259). Routing is dense and soft: no top-k, no noise, no straight-through. K=3 is fixed: index 0 Bounce, 1 Break, 2 Hover.
+- Output: `pi = softmax(logits / T)` (265). Routing is dense and soft: no top-k, no noise, no straight-through. K=3 is fixed: index 0 Bounce, 1 Break, 2 Hover.
 - Use: `μ = Σπ_kμ_k`, `σ² = Σπ_kσ_k²`, so the gate is a moment-mixing weight, not a mixture responsibility.
 
 **Identifiability caveat.** The NLL only sees the mixed μ and σ. For drift, `π_k · softplus_k` products can trade off freely: a small π with a large expert magnitude is equivalent to a large π with a small magnitude. Nothing in the objective forces π to carry meaning. Hover's bounded σ ∈ [0.001, 0.021] is the only strongly distinctive expert, which is why the gate mostly behaves as a *volatility selector*. Formally, with L = ½log σ² + ½r²/σ², r = dx − μ, dt = 1:

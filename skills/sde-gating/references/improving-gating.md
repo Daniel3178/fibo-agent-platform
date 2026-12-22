@@ -58,7 +58,7 @@ Regularisers alone cannot fix this: `regional_variance` reaches I(X;E) ≈ 0.99 
 - **Why:** KI-G1. Regime variables help when they are restricted to the gate (RG-ResMoE 2026). MoE theory needs separable clusters in the router's input space (Chen et al. 2022).
 - **Where:**
   - `NeuralSDESample` and the dataset (`amgm/data/neural_SDE.py:16-24, 112-115, 167-174`);
-  - `NeuralSDEMoE.__init__` / `forward` (`mlp.py:208, 221-259`);
+  - `NeuralSDEMoE.__init__` / `forward` (`mlp.py:208, 221-265`);
   - `runner._prepare_batch` (176-183);
   - **mirror the change** in `generate_samples._compute_features` and in `gating_diagnostics/statistics.window_features` and `analysis.py`, or the diagnostics will be wrong.
 - **Failure mode:** with no labels the gate routes on volatility only. Check with a vol-only ablation.
@@ -93,7 +93,7 @@ Regularisers alone cannot fix this: `regional_variance` reaches I(X;E) ≈ 0.99 
 
 ## 7. Sparse gate: entmax-1.5
 
-- **What:** replace the softmax at `mlp.py:259` with entmax-1.5, which gives exact zeros (the Tsallis-entropy argmax). Warm up with softmax for about 1 epoch to avoid dead experts.
+- **What:** replace the softmax at `mlp.py:265` with entmax-1.5, which gives exact zeros (the Tsallis-entropy argmax). Warm up with softmax for about 1 epoch to avoid dead experts.
 - **Prefer it over Gumbel / straight-through at K=3.** With 3 experts you can marginalise exactly, and the mixture NLL already does so.
 - **Learnable temperature** cannot be identified separately from the logit scale (`out_proj` can rescale), so it adds little. Annealing only acts as an optimisation prior, which matches the benchmark: winner shares changed but `loss_sde` did not.
 

@@ -19,8 +19,8 @@ Paths are relative to the repo root `fibonacci_neural_sde/`. Line numbers refer 
 
 - **`NeuralSDEMoE`** (169-291) is the main model.
   - `encoder`: an MLP over `x_hist` (252 → 32 → 16, ReLU), giving `Z_t`.
-  - `h = cat[Z_t, f_t]` (23-d, line 256). All six expert heads read `h`. The gate reads `h`, a separate feature vector `g_t`, or both, set by `gate_inputs` (253-264; see `gating.md` §1).
-  - `GateHead` (140-167): SwiGLU(64), then LayerNorm, a residual SiLU, LayerNorm, and a Linear to 3 logits. Then `pi = softmax(logits / gate_temperature)` (259).
+  - `h = cat[Z_t, f_t]` (23-d, line 256). All six expert heads read `h`. The gate reads `h`, a separate feature vector `g_t`, or both, set by `gate_inputs` (259-264; see `gating.md` §1).
+  - `GateHead` (140-167): SwiGLU(64), then LayerNorm, a residual SiLU, LayerNorm, and a Linear to 3 logits. Then `pi = softmax(logits / gate_temperature)` (265).
   - Experts (`ExpertHead` 127-138, 32 hidden), one μ head and one σ head each:
     - **Bounce** μ = `sign(nearest signed fib distance) · softplus(·)` (231-239, 273). It pushes *away* from the nearest level, like a support or resistance bounce.
     - **Break** μ = `sign(x_t − x_{t−1}) · softplus(·)` (245-247, 274). It follows the latest momentum.
