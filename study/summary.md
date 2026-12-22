@@ -1196,7 +1196,7 @@ To reproduce the metric tables, run the health summary on a benchmark folder fro
 .venv/bin/python -I <skill>/scripts/gate_health.py workspace/neural_SDE/gating_diagnostics_benchmark/gate_inputs_20261108_120037/seed_1
 ```
 
-where `<skill>` is `.claude/skills/fibonacci-sde-gating` in the `fibo-agent-platform` workspace.
+where `<skill>` is `skills/sde-gating` in the `fibo-agent-platform` workspace.
 
 ### References cited
 

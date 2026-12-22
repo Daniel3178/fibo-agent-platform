@@ -44,26 +44,26 @@ Step 1, plus the event metrics in step 3, are automated by `scripts/gate_health.
   |---|---|
   | gate probe ≈ input probe > prior | semantic gating |
   | input probe > gate probe ≈ prior | the information is there, but the **gate ignores it** (non-semantic) |
-  | both ≈ prior | the events aren't predictable ahead of time (hindsight labels, G14); low alignment is expected, not a failure |
+  | both ≈ prior | the events aren't predictable ahead of time (hindsight labels, KI-G14); low alignment is expected, not a failure |
 
-- **Watch for scaling mismatch.** The FSM uses origin-window scaling, while the gate uses rolling-window scaling (G13). Fix this before over-interpreting the probes.
+- **Watch for scaling mismatch.** The FSM uses origin-window scaling, while the gate uses rolling-window scaling (KI-G13). Fix this before over-interpreting the probes.
 
 ## Step 4: Expert redundancy (`real_gates.csv`)
 
-- Bounce's drift sign is sign(`distance`), and Break's is sign(`movement`) (`mlp.py:211-229`, mirrored in `statistics.py:74-77`).
+- Bounce's drift sign is sign(`distance`), and Break's is sign(`movement`) (`mlp.py:229-247`, mirrored in `statistics.py:74-77`).
 - `gate_health` `real_sign_agree` gives the fraction of windows where these signs agree. It is **0.457** in every benchmark variant. On those windows the two experts differ only in magnitude, so they are weakly identifiable.
 - Optional, as a new script: compute CKA or correlation between the expert heads' outputs on the same windows.
 
 ## Step 5: Knockout, oracle routing and gate-input ablation (new script)
 
-- **Setup:** load with `gating_diagnostics/analysis.py` `load_moe_checkpoint` (restores T) and build features with `statistics.window_features`. Recompute the per-expert μ_k and σ_k from the heads (`mlp.py:249-265`), and score with the same formula as `runner._step_nll`.
+- **Setup:** load with `gating_diagnostics/analysis.py` `load_moe_checkpoint` (restores T) and build features with `statistics.window_features`. Recompute the per-expert μ_k and σ_k from the heads (`mlp.py:273-289`), and score with the same formula as `runner._step_nll`.
 - **Knockout:** set π_k = 0 and renormalise. Measure ΔNLL_k overall, per event label and per regime (step 6).
 - **Oracle:** compute the NLL of each expert alone. Report regret = NLL_gate − min_k NLL_k, and how often argmax π equals the best expert (compare against 1/3).
 - **Gate-only permutation:** permute `f_t` or `Z_t` *only in the gate input* and measure the JS change in π and ΔNLL.
 - **Read it:**
   - **Healthy:** each knockout hurts most on its own event type, regret is small, and argmax π hits the best expert well above 1/3 of the time.
   - **Redundant experts:** ΔNLL ≈ 0 for every k.
-  - **f_t ignored:** permuting `f_t` barely moves π. Expect this given G1.
+  - **f_t ignored:** permuting `f_t` barely moves π. Expect this given KI-G1.
 - **Optional:** ALE plots of the gate logits against distance and movement (more robust than PDP for correlated inputs).
 
 ## Step 6: Regime slicing
