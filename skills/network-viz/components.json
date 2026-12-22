@@ -482,6 +482,132 @@
    "issues": [
     ["", "In the ablation, context alone changed the validation loss by −0.01 to +0.06. It adds little so far."]
    ]
+  },
+  "j_state": {
+   "title": "State of each asset",
+   "step": "Each asset’s state joins its own summary, its Fibonacci distances and the shared context.",
+   "summary": "Three parts in one vector: the asset’s own path, its own position between the levels, and the portfolio context.",
+   "math": [
+    {"tex": "h_i=[\\,Z_i\\;\\Vert\\;f_i\\;\\Vert\\;c\\,]", "note": "Concatenation"}
+   ],
+   "shapes": [
+    ["h", "N × (16 + 7 + 16 = 39)"]
+   ],
+   "probes": [
+    ["mu_bounce_head", "in", 39]
+   ],
+   "code": [
+    {"label": "Concatenation", "file": "amgm/models/mlp_multi.py", "lines": [133, 133], "anchor": "h = torch.cat([Z, f_t, context], dim=-1)"}
+   ],
+   "paper": "sec:multi_asset_nsde",
+   "issues": []
+  },
+  "j_heads": {
+   "title": "Shared gate and experts",
+   "step": "The same gate and the same three experts give every asset a drift and a volatility.",
+   "summary": "Identical in design to the single-asset model, with one set of weights for all assets. Switch to the single-asset view to look inside. Each bar shows the three gate weights of one asset.",
+   "math": [
+    {"tex": "\\pi_i=\\mathrm{softmax}(\\mathrm{GateHead}(h_i)/T)", "note": "Weights per asset"},
+    {"tex": "\\mu_i=\\sum_k\\pi_{ik}\\mu_{ik},\\qquad\\sigma_i^2=\\sum_k\\pi_{ik}\\sigma_{ik}^2", "note": "Blend per asset"}
+   ],
+   "shapes": [
+    ["π", "N × 3"],
+    ["μ and σ", "N"]
+   ],
+   "probes": [
+    ["gate_head", "in", 39],
+    ["gate_head", "out", 3]
+   ],
+   "modules": ["gate_head", "mu_bounce_head", "mu_break_head", "mu_hover_head", "sigma_bounce_head", "sigma_break_head", "sigma_hover_head"],
+   "params": {"joint": 17993},
+   "code": [
+    {"label": "Gate", "file": "amgm/models/mlp_multi.py", "lines": [136, 144], "anchor": "pi = F.softmax(self.gate_head(gate_in)"},
+    {"label": "Blend", "file": "amgm/models/mlp_multi.py", "lines": [154, 165], "anchor": "mu_out = pi_bounce * mu_bounce"}
+   ],
+   "paper": "sec:multi_asset_nsde",
+   "issues": [
+    ["KI-M5", "With the default entropy reward the gate can collapse. In this run the average weight on Hover is 0.98."]
+   ]
+  },
+  "j_corr": {
+   "title": "Learned correlation",
+   "step": "A learned correlation matrix describes how the assets’ shocks move together.",
+   "summary": "The second and more important link between assets. The model learns a lower triangular matrix and scales each row to length 1. The product with its transpose is then always a valid correlation matrix. It is constant over time.",
+   "math": [
+    {"tex": "(L_R)_{i\\cdot}=\\frac{\\mathrm{tril}(A)_{i\\cdot}}{\\lVert\\mathrm{tril}(A)_{i\\cdot}\\rVert}", "note": "Rows scaled to length 1"},
+    {"tex": "R=L_RL_R^\\top,\\qquad R_{ii}=1", "note": "Always a valid correlation matrix"}
+   ],
+   "shapes": [
+    ["A and R", "N × N"]
+   ],
+   "modules": ["chol_corr_param"],
+   "params": {"joint": 16},
+   "code": [
+    {"label": "Matrix", "file": "amgm/models/mlp_multi.py", "lines": [86, 94], "anchor": "return L / L.norm(dim=-1, keepdim=True)"}
+   ],
+   "paper": "sec:multi_asset_nsde",
+   "issues": [
+    ["", "This part gives the gain: −0.36 to −1.43 in validation loss, more for portfolios that move together."],
+    ["KI-M1", "The starting value is computed from all windows, including the validation ones."]
+   ]
+  },
+  "j_cov": {
+   "title": "Joint covariance",
+   "step": "Volatilities and correlations combine into one covariance matrix for the portfolio.",
+   "summary": "Each asset’s volatility scales its row of the correlation factor. The model only ever needs the factor C, never an inverse.",
+   "math": [
+    {"tex": "C=\\mathrm{diag}(\\sigma)\\,L_R", "note": "Cholesky factor"},
+    {"tex": "\\Sigma=CC^\\top=\\mathrm{diag}(\\sigma)\\,R\\,\\mathrm{diag}(\\sigma)", "note": "Covariance"},
+    {"tex": "\\sigma_i=\\lVert C_{i\\cdot}\\rVert", "note": "The volatility of an asset is the length of its row, not the diagonal entry"}
+   ],
+   "shapes": [
+    ["C and Σ", "N × N"]
+   ],
+   "code": [
+    {"label": "Factor", "file": "amgm/models/mlp_multi.py", "lines": [170, 171], "anchor": "chol_sigma = torch.diag_embed(sigma_out) @ L_R"}
+   ],
+   "paper": "sec:multi_asset_nsde",
+   "issues": [
+    ["KI-M4", "The logged volatility reads the diagonal of C. For every asset but the first it is too low, by 35 to 38% in this run. Training and sampling are not affected."]
+   ]
+  },
+  "j_output": {
+   "title": "Correlated next-day moves",
+   "step": "Tomorrow’s moves are drawn together, so related assets rise and fall on the same days.",
+   "summary": "Independent shocks go through the factor C and come out correlated. The plot shows 200 draws for two assets, with ellipses that hold 50% and 90% of the distribution. Click a cell of the correlation matrix to choose the pair.",
+   "math": [
+    {"tex": "x_{t+1}=x_t+\\mu\\,\\Delta t+\\sqrt{\\Delta t}\\;C\\,\\varepsilon,\\quad\\varepsilon\\sim\\mathcal N(0,I_N)", "note": "One joint step"}
+   ],
+   "shapes": [
+    ["x at t+1", "N"]
+   ],
+   "code": [
+    {"label": "Step", "file": "experiments/neural_SDE/generate_samples_multi.py", "lines": [64, 67], "anchor": "noise = (chol_sigma @ z.unsqueeze(-1))"}
+   ],
+   "paper": "sec:multi_asset_nsde",
+   "issues": [
+    ["KI-M3", "The published joint rollouts start inside the training period."]
+   ]
+  },
+  "j_nll": {
+   "title": "Joint likelihood loss",
+   "step": "In training, the loss scores the moves of all assets together.",
+   "summary": "The negative log-likelihood of the full vector of next-day moves. It is computed with a triangular solve, which is fast and stable. Gate reward and balance are added as in the single-asset model.",
+   "math": [
+    {"tex": "\\mathcal L=\\tfrac12\\Bigl[N\\log2\\pi+2\\sum_i\\log L_{ii}+\\lVert L^{-1}(\\Delta x-\\mu\\Delta t)\\rVert^2\\Bigr]", "note": "Multivariate normal"},
+    {"tex": "L=C\\sqrt{\\Delta t}+\\epsilon I", "note": "Factor of one step"}
+   ],
+   "shapes": [
+    ["loss", "1"]
+   ],
+   "code": [
+    {"label": "Step loss", "file": "amgm/models/neural_SDE/multi_runner.py", "lines": [29, 50], "anchor": "torch.linalg.solve_triangular"},
+    {"label": "Total", "file": "amgm/models/neural_SDE/multi_runner.py", "lines": [74, 74], "anchor": "loss = sde_loss - gate_reg_term + balance_term"}
+   ],
+   "paper": "sec:multi_asset_nsde",
+   "issues": [
+    ["", "Compare joint configurations with each other, not with the single-asset loss."]
+   ]
   }
  }
 }
