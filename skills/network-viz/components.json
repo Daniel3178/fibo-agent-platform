@@ -342,6 +342,146 @@
    "issues": [
     ["", "The drift is about 1 to 3% of the daily noise. The model’s value lies in the volatility, not in predicting direction."]
    ]
+  },
+  "rollout": {
+   "title": "Rolling out a path",
+   "step": "To simulate a future, the sampled price is added to the window, the oldest is dropped, and everything runs again.",
+   "summary": "The model generates its own input. After each step the window moves by one day and is scaled again, so the Fibonacci levels move with the path. The strip shows the gate weights day by day.",
+   "math": [
+    {"tex": "P_{t+1}=\\min P+\\delta\\,x_{t+1}", "note": "Back to price units"},
+    {"tex": "\\text{window}\\leftarrow(P_{t-250},\\dots,P_t,P_{t+1})", "note": "Slide by one day, then scale again"}
+   ],
+   "shapes": [
+    ["path", "steps + 1"]
+   ],
+   "code": [
+    {"label": "Loop", "file": "experiments/neural_SDE/generate_samples.py", "lines": [107, 143], "anchor": "def _rollout_sde("}
+   ],
+   "paper": "sec:Statistical_fidelity",
+   "issues": [
+    ["KI-G7", "The trained temperature is not restored in the sampling scripts."]
+   ]
+  },
+  "nll": {
+   "title": "Likelihood loss",
+   "step": "During training, the loss asks how likely the real next price was under the predicted distribution.",
+   "summary": "The negative log-likelihood of the real next price. It punishes being wrong, and more so being wrong with confidence. Dashed lines on the diagram are used only in training.",
+   "math": [
+    {"tex": "\\mathcal L_{\\mathrm{SDE}}=\\tfrac12\\Bigl[\\log v+\\frac{(x_{t+1}-x_t-\\mu\\Delta t)^2}{v}\\Bigr]", "note": "The constant ½ log 2π is left out, so values are often negative"},
+    {"tex": "v=(\\sigma+\\epsilon)^2\\Delta t+\\epsilon,\\quad\\epsilon=10^{-6}", "note": "Variance of the step"}
+   ],
+   "shapes": [
+    ["loss", "1"]
+   ],
+   "code": [
+    {"label": "Step loss", "file": "amgm/models/neural_SDE/runner.py", "lines": [166, 174], "anchor": "nll = 0.5 * (torch.log(var)"}
+   ],
+   "paper": "sec:enhanced_gating",
+   "issues": [
+    ["", "Do not compare this value with the joint model’s loss. That one keeps the constant."]
+   ]
+  },
+  "gate_reward": {
+   "title": "Gate reward",
+   "step": "A reward keeps the gate from relying on one expert. Four versions exist, and they reward different things.",
+   "summary": "Without help the gate tends to favour one expert. A reward, subtracted from the loss, counters that. There are four choices, and what each one rewards matters: the two entropy versions are at their best when the gate is undecided every day. The table scores three example gates.",
+   "math": [
+    {"tex": "R_{\\mathrm{ent}}=\\beta\\,\\overline{H(\\pi)},\\quad H(\\pi)=-\\sum_k\\pi_k\\log\\pi_k", "note": "Entropy. Highest for equal weights"},
+    {"tex": "R_{\\mathrm{adapt}}=\\overline{\\sum_k\\beta_k(-\\pi_k\\log\\pi_k)},\\quad\\beta_k=\\frac{\\beta}{\\mathrm{clip}(3\\bar\\pi_k,\\,0.1,\\,1)}", "note": "Adaptive entropy. Pushes harder for experts that are rarely used"},
+    {"tex": "R_{\\mathrm{var}}=\\frac{\\beta}{3}\\sum_k\\operatorname{Var}(\\pi_k)", "note": "Regional variance. Highest when the gate is decisive and every expert gets days"},
+    {"tex": "R_{\\mathrm{MI}}=\\beta\\bigl[H(\\bar\\pi)-\\overline{H(\\pi)}\\bigr]", "note": "Mutual information. Same aim, not yet benchmarked"}
+   ],
+   "shapes": [
+    ["R", "1, over the batch"]
+   ],
+   "code": [
+    {"label": "Four rewards", "file": "amgm/models/neural_SDE/gate_regularizers.py", "lines": [39, 62], "anchor": "def entropy_reward("},
+    {"label": "β schedule", "file": "amgm/models/neural_SDE/runner.py", "lines": [9, 40], "anchor": "class EntropyBetaScheduler"}
+   ],
+   "paper": "sec:enhanced_gating",
+   "issues": [
+    ["KI-G4", "Both entropy rewards directly produce gates that never decide."],
+    ["", "Regional variance gives sharp, balanced gates at a cost of about 0.03 in likelihood. The routing still does not follow events."]
+   ]
+  },
+  "total_loss": {
+   "title": "Total loss",
+   "step": "The training loss combines likelihood, gate reward and a term that keeps the experts balanced.",
+   "summary": "What training minimises. The balance term punishes average weights far from one third. A gate that gives equal weights every day satisfies it perfectly, so on its own it cannot prevent an undecided gate.",
+   "math": [
+    {"tex": "\\mathcal L=\\mathcal L_{\\mathrm{SDE}}-R(\\pi;\\beta)+\\lambda\\,\\mathcal L_{\\mathrm{bal}}", "note": "Total"},
+    {"tex": "\\mathcal L_{\\mathrm{bal}}=\\sum_k\\bigl(\\bar\\pi_k-\\tfrac13\\bigr)^2", "note": "Balance, with the average weight over the batch"}
+   ],
+   "shapes": [
+    ["loss", "1"]
+   ],
+   "code": [
+    {"label": "Sum", "file": "amgm/models/neural_SDE/runner.py", "lines": [212, 212], "anchor": "loss = sde_loss - gate_reg_term + balance_term"},
+    {"label": "Balance", "file": "amgm/models/neural_SDE/gate_regularizers.py", "lines": [84, 86], "anchor": "def balance_loss("}
+   ],
+   "paper": "sec:enhanced_gating",
+   "issues": [
+    ["KI-G6", "The logged val/loss includes R, which depends on the setting. Compare models on val/loss_sde."],
+    ["KI-G5", "Equal weights satisfy the balance term."]
+   ]
+  },
+  "j_windows": {
+   "title": "One window per asset",
+   "step": "The portfolio model reads one price window for each asset, over the same 252 days.",
+   "summary": "Each asset has its own window, scaled by its own minimum and range. Dates missing for any asset are dropped for all. Click a window to choose which asset the sliders move.",
+   "math": [
+    {"tex": "x_{i,s}=\\frac{P_{i,s}-\\min P_i}{\\max P_i-\\min P_i}", "note": "Scaled per asset"}
+   ],
+   "shapes": [
+    ["x", "252 × N"],
+    ["f", "N × 7"]
+   ],
+   "code": [
+    {"label": "Shared calendar", "file": "amgm/data/neural_SDE_multi.py", "lines": [163, 184], "anchor": "wide = wide.drop_nulls()"}
+   ],
+   "paper": "sec:multi_asset_nsde",
+   "issues": [
+    ["", "Scaling keeps correlations but not covariances. Convert back to prices or returns before computing portfolio risk."]
+   ]
+  },
+  "j_encoder": {
+   "title": "Shared encoder",
+   "step": "One encoder reads every asset separately, with the same weights.",
+   "summary": "The same two layers as in the single-asset model, applied to each asset in turn. Sharing the weights keeps the model small and lets every asset teach the same network.",
+   "math": [
+    {"tex": "Z_i=\\mathrm{Encoder}(x_i),\\quad i=1,\\dots,N", "note": "One network, N summaries"}
+   ],
+   "shapes": [
+    ["Z", "N × 16"]
+   ],
+   "probes": [
+    ["encoder", "out", 16]
+   ],
+   "modules": ["encoder"],
+   "params": {"joint": 8624},
+   "code": [
+    {"label": "Per asset", "file": "amgm/models/mlp_multi.py", "lines": [124, 125], "anchor": "Z = self.encoder(flat).view(batch, n_assets, -1)"}
+   ],
+   "paper": "sec:multi_asset_nsde",
+   "issues": []
+  },
+  "j_context": {
+   "title": "Portfolio context",
+   "step": "The average of all path summaries tells every asset what the rest of the portfolio is doing.",
+   "summary": "The mean of the N path summaries, given to every asset. The order of the assets does not change it. This is the first of two links between assets. Turn it off below the diagram to see what changes.",
+   "math": [
+    {"tex": "c=\\frac1N\\sum_{i=1}^N Z_i", "note": "Mean over assets"}
+   ],
+   "shapes": [
+    ["c", "16"]
+   ],
+   "code": [
+    {"label": "Mean", "file": "amgm/models/mlp_multi.py", "lines": [128, 130], "anchor": "context = Z.mean(dim=1, keepdim=True)"}
+   ],
+   "paper": "sec:multi_asset_nsde",
+   "issues": [
+    ["", "In the ablation, context alone changed the validation loss by −0.01 to +0.06. It adds little so far."]
+   ]
   }
  }
 }
