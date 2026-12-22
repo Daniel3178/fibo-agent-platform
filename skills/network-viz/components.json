@@ -166,6 +166,182 @@
    ],
    "paper": "sec:enhanced_gating",
    "issues": []
+  },
+  "residual": {
+   "title": "Residual block",
+   "step": "",
+   "summary": "One more nonlinear layer whose output is added to its input. The gate can keep what SwiGLU found and only learn a correction.",
+   "math": [
+    {"tex": "\\tilde q=\\mathrm{LN}\\bigl(q+\\mathrm{Swish}(W_oq+b_o)\\bigr)", "note": "Correction, sum, layer norm"}
+   ],
+   "shapes": [
+    ["q̃", "64"]
+   ],
+   "probes": [
+    ["gate_head.norm2", "out", 64]
+   ],
+   "modules": ["gate_head.fc_out", "gate_head.norm2"],
+   "params": {"single_h": 4288, "single_features": 4288, "joint": 4288},
+   "code": [
+    {"label": "Residual", "file": "amgm/models/mlp.py", "lines": [164, 165], "anchor": "h = h + F.silu(self.fc_out(h))"}
+   ],
+   "paper": "sec:enhanced_gating",
+   "issues": []
+  },
+  "softmax": {
+   "title": "Softmax and temperature",
+   "step": "",
+   "summary": "Three scores become three weights that add up to 1. The temperature sets how decisive the gate is: below 1 the largest score wins more clearly, above 1 the weights move towards one third each. Training can start warm and cool down. Try the slider.",
+   "math": [
+    {"tex": "\\ell=W_\\ell\\,\\tilde q+b_\\ell", "note": "One score per expert"},
+    {"tex": "\\pi_k=\\frac{e^{\\ell_k/T}}{\\sum_j e^{\\ell_j/T}}", "note": "T → 0 picks one expert, T → ∞ gives 1/3 each"}
+   ],
+   "shapes": [
+    ["ℓ and π", "3"]
+   ],
+   "probes": [
+    ["gate_head.out_proj", "out", 3]
+   ],
+   "modules": ["gate_head.out_proj"],
+   "params": {"single_h": 195, "single_features": 195, "joint": 195},
+   "code": [
+    {"label": "Softmax", "file": "amgm/models/mlp.py", "lines": [265, 265], "anchor": "/ self.gate_temperature, dim=-1)"},
+    {"label": "Cooling schedule", "file": "amgm/models/neural_SDE/runner.py", "lines": [43, 72], "anchor": "class TemperatureScheduler"}
+   ],
+   "paper": "sec:enhanced_gating",
+   "issues": [
+    ["KI-G7", "The sampling scripts load the weights but not the trained temperature. Regional-variance models were sampled at T = 1 instead of 0.5. This page uses the trained value."]
+   ]
+  },
+  "bounce": {
+   "title": "Bounce expert",
+   "step": "Three experts each propose a move. Bounce pushes the price away from the nearest level, like support or resistance.",
+   "summary": "Assumes that a level holds. If the price is above the nearest level it pushes up, if below it pushes down. The network chooses only how strong the push is. The rule fixes the direction.",
+   "math": [
+    {"tex": "\\mu_1=\\operatorname{sign}(x_t-L^*)\\cdot\\mathrm{softplus}(\\mathrm{head}_{\\mu,1}(h))", "note": "Direction from the level, size from the network"},
+    {"tex": "\\sigma_1=\\mathrm{softplus}(\\mathrm{head}_{\\sigma,1}(h))+10^{-3}", "note": "Volatility, always positive"},
+    {"tex": "\\mathrm{head}(h)=W_2\\,\\mathrm{Swish}(\\mathrm{LN}(W_1h+b_1))+b_2", "note": "Each expert has one such network for the drift and one for the volatility"}
+   ],
+   "shapes": [
+    ["h to μ", "39 to 32 to 1"],
+    ["h to σ", "39 to 32 to 1"]
+   ],
+   "probes": [
+    ["mu_bounce_head", "in", 39],
+    ["mu_bounce_head.net.0", "out", 32],
+    ["sigma_bounce_head", "out", 1]
+   ],
+   "modules": ["mu_bounce_head", "sigma_bounce_head"],
+   "params": {"single_h": 2754, "single_features": 2754, "joint": 2754},
+   "code": [
+    {"label": "Direction", "file": "amgm/models/mlp.py", "lines": [231, 239], "anchor": "bounce_sign = torch.sign(closest_signed_dist)"},
+    {"label": "Drift", "file": "amgm/models/mlp.py", "lines": [273, 273], "anchor": "mu_bounce = bounce_sign * F.softplus"},
+    {"label": "Head network", "file": "amgm/models/mlp.py", "lines": [127, 138], "anchor": "class ExpertHead(nn.Module)"}
+   ],
+   "paper": "sec:enhanced_gating",
+   "issues": [
+    ["KI-G12", "When the price moves away from the nearest level, Bounce and Break point the same way. The two can only be told apart while the price approaches a level."]
+   ]
+  },
+  "break": {
+   "title": "Break expert",
+   "step": "Break follows the latest move, as if a level had just given way.",
+   "summary": "Assumes that a move continues. It pushes in the direction of the last daily change. As with Bounce, the network chooses only the size.",
+   "math": [
+    {"tex": "\\mu_2=\\operatorname{sign}(x_t-x_{t-1})\\cdot\\mathrm{softplus}(\\mathrm{head}_{\\mu,2}(h))", "note": "Direction from today’s move"},
+    {"tex": "\\sigma_2=\\mathrm{softplus}(\\mathrm{head}_{\\sigma,2}(h))+10^{-3}", "note": "Volatility"},
+    {"tex": "\\mathrm{head}(h)=W_2\\,\\mathrm{Swish}(\\mathrm{LN}(W_1h+b_1))+b_2", "note": "Each expert has one such network for the drift and one for the volatility"}
+   ],
+   "shapes": [
+    ["h to μ", "39 to 32 to 1"],
+    ["h to σ", "39 to 32 to 1"]
+   ],
+   "probes": [
+    ["mu_break_head", "in", 39],
+    ["mu_break_head.net.0", "out", 32],
+    ["sigma_break_head", "out", 1]
+   ],
+   "modules": ["mu_break_head", "sigma_break_head"],
+   "params": {"single_h": 2754, "single_features": 2754, "joint": 2754},
+   "code": [
+    {"label": "Direction", "file": "amgm/models/mlp.py", "lines": [245, 247], "anchor": "break_sign = torch.sign(recent_velocity)"},
+    {"label": "Drift", "file": "amgm/models/mlp.py", "lines": [274, 274], "anchor": "mu_break  = break_sign * F.softplus"},
+    {"label": "Head network", "file": "amgm/models/mlp.py", "lines": [127, 138], "anchor": "class ExpertHead(nn.Module)"}
+   ],
+   "paper": "sec:enhanced_gating",
+   "issues": [
+    ["KI-G12", "Bounce and Break agree whenever the price moves away from the nearest level."]
+   ]
+  },
+  "hover": {
+   "title": "Hover expert",
+   "step": "Hover expects a quiet market. Its drift and volatility are capped.",
+   "summary": "Assumes that the price rests at a level. Its drift stays within ±0.05 and its volatility between 0.001 and 0.021. That low ceiling is what sets it apart, so the gate mostly uses it to turn volatility down.",
+   "math": [
+    {"tex": "\\mu_3=0.05\\,\\tanh(\\mathrm{head}_{\\mu,3}(h))", "note": "Small drift, either direction"},
+    {"tex": "\\sigma_3=0.001+0.02\\,\\mathrm{sigmoid}(\\mathrm{head}_{\\sigma,3}(h))", "note": "Volatility with a ceiling"},
+    {"tex": "\\mathrm{head}(h)=W_2\\,\\mathrm{Swish}(\\mathrm{LN}(W_1h+b_1))+b_2", "note": "Each expert has one such network for the drift and one for the volatility"}
+   ],
+   "shapes": [
+    ["h to μ", "39 to 32 to 1"],
+    ["h to σ", "39 to 32 to 1"]
+   ],
+   "probes": [
+    ["mu_hover_head", "in", 39],
+    ["mu_hover_head.net.0", "out", 32],
+    ["sigma_hover_head", "out", 1]
+   ],
+   "modules": ["mu_hover_head", "sigma_hover_head"],
+   "params": {"single_h": 2754, "single_features": 2754, "joint": 2754},
+   "code": [
+    {"label": "Drift", "file": "amgm/models/mlp.py", "lines": [275, 275], "anchor": "mu_hover  = 0.05 * torch.tanh"},
+    {"label": "Volatility", "file": "amgm/models/mlp.py", "lines": [285, 285], "anchor": "sigma_hover  = 0.001 + 0.02 * torch.sigmoid"},
+    {"label": "Head network", "file": "amgm/models/mlp.py", "lines": [127, 138], "anchor": "class ExpertHead(nn.Module)"}
+   ],
+   "paper": "sec:enhanced_gating",
+   "issues": [
+    ["KI-M5", "In the joint model on this page the gate puts almost all weight on Hover."]
+   ]
+  },
+  "mixer": {
+   "title": "Blending the experts",
+   "step": "The gate weights blend the three proposals into one drift and one volatility. Thicker lines carry more weight.",
+   "summary": "Drifts are averaged with the gate weights, and so are the variances. The result is a single normal distribution, not a mixture with three peaks.",
+   "math": [
+    {"tex": "\\mu=\\sum_k\\pi_k\\mu_k", "note": "Blended drift"},
+    {"tex": "\\sigma^2=\\sum_k\\pi_k\\sigma_k^2", "note": "Blended variance"},
+    {"tex": "\\operatorname{Var}_{\\text{mixture}}=\\sum_k\\pi_k\\sigma_k^2+\\sum_k\\pi_k(\\mu_k-\\mu)^2", "note": "A true mixture has a second term, for disagreement between experts. The model leaves it out"}
+   ],
+   "shapes": [
+    ["μ and σ", "1 each"]
+   ],
+   "code": [
+    {"label": "Drift", "file": "amgm/models/mlp.py", "lines": [278, 278], "anchor": "mu_out = pi_bounce * mu_bounce"},
+    {"label": "Variance", "file": "amgm/models/mlp.py", "lines": [288, 289], "anchor": "sigma_out = torch.sqrt(var_out)"}
+   ],
+   "paper": "sec:enhanced_gating",
+   "issues": [
+    ["KI-G3", "Because only the blend is trained, nothing forces an expert to match its name."]
+   ]
+  },
+  "output": {
+   "title": "Next-day distribution",
+   "step": "The result is a normal distribution for tomorrow’s price, on the same axis as the chart.",
+   "summary": "Tomorrow’s price is today’s price plus the drift, plus a random shock scaled by the volatility. This is one Euler–Maruyama step of the stochastic differential equation. The curve shares its vertical axis with the price window.",
+   "math": [
+    {"tex": "dX_t=\\mu_\\theta\\,dt+\\sigma_\\theta\\,dW_t", "note": "The neural SDE"},
+    {"tex": "x_{t+1}=x_t+\\mu\\,\\Delta t+\\sigma\\sqrt{\\Delta t}\\,\\varepsilon,\\quad\\varepsilon\\sim\\mathcal N(0,1)", "note": "One step, Δt = 1 day"}
+   ],
+   "shapes": [
+    ["x at t+1", "1"]
+   ],
+   "code": [
+    {"label": "Step", "file": "experiments/neural_SDE/generate_samples.py", "lines": [134, 135], "anchor": "x_next_norm = x_window[:, -1:] + mu * dt"}
+   ],
+   "paper": "sec:enhanced_gating",
+   "issues": [
+    ["", "The drift is about 1 to 3% of the daily noise. The model’s value lies in the volatility, not in predicting direction."]
+   ]
   }
  }
 }
