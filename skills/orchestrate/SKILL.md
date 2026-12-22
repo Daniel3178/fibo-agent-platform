@@ -90,10 +90,10 @@ Create the worktrees of a wave only after the previous wave is merged, so that t
 
 Complete the tracker file: summary, what was built, decisions and reasons, results with sources, tests, PR link, deviations, follow-ups. Write it for a teammate who was not here. `feature-tracker/` is in a **public** repo: no tokens, no unpublished paper text, no personal data.
 
-Update the task board. Commit both in `fibo-agent-platform` on a branch with the feature's name, and open a PR there too. Check that `worktree.sh list` shows no leftovers.
+Update the task board. Commit both in `fibo-agent-platform` on a branch with the feature's name, and open a PR there too. Check that `worktree.sh list <repo>` shows no leftovers.
 
 Report to the user: what works now, what does not, the PR link, and what they need to decide.
 
 ## Resume
 
-Read the tracker file, then compare it with reality: `git branch`, `worktree.sh list`, `gh pr list`. Trust git over the file. Unmerged subtask branches with commits need checking (section 4), those without commits start again.
+Read the tracker file, then compare it with reality: `git branch`, `worktree.sh list <repo>`, `gh pr list`. Trust git over the file. Unmerged subtask branches with commits need checking (section 4), those without commits start again.
