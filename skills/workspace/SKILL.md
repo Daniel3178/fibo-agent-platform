@@ -59,6 +59,5 @@ cd "$(bash ${CLAUDE_SKILL_DIR}/../../scripts/workspace.sh SDE)"
 
 - **No `.venv`?** Create it with `uv venv --python 3.12 .venv` and `VIRTUAL_ENV=$PWD/.venv uv pip install --torch-backend=cpu -e '.[dev]'`. This machine has no GPU.
 - **In a worktree**, run `source .fibo-env` first. Otherwise `python experiments/...` imports `amgm` from the main checkout and tests the wrong code.
-- **Tests on `main`:** `tests/test_gate_regularizers.py` fails on import there (KI-T1). Pass `--ignore=tests/test_gate_regularizers.py` until the fix on `feat/synthetic-futures-analysis` is merged.
 - **Checkpoints that fail with `No module named 'pathlib._local'`** were saved by Python 3.13. See KI-T8 in `fibo:sde-gating`.
 - Raw data is in `Data/data-20250505/`. The first load writes a `cache.pkl` of several hundred MB next to it, which git ignores.

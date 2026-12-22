@@ -94,7 +94,7 @@ Read the relevant section of `references/architecture.md` or `references/gating.
 ### Tasks G1-G7
 See `fibo:workspace` for what exists per task. For the paper's confusion matrix (G3, G5):
 - Label events on the price path with the state machine, never from the gate.
-- Read the gate one step before the move it generated, as `analysis/synthetic_futures/metrics.py` (unmerged) does.
+- Read the gate one step before the move it generated, as `analysis/synthetic_futures/metrics.py` does.
 - Report macro-F1 and balanced accuracy next to chance (0.333), and the share of windows that have a label (about 3%).
 - Compare train and held-out matrices, and bootstrap over stocks, not windows.
 

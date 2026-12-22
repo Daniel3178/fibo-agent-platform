@@ -56,7 +56,7 @@ Run these before trusting a result:
 - 3 seeds to explore, at least 6 for a claim. With 3 seeds, "all in the same direction" has p = 0.25.
 - The independent unit is the **stock or the date block**, not the window, the day or the simulated path. Resample those.
 - Report the paired difference with a 95% interval, not two separate means. Correct for many comparisons with Holm.
-- Existing helpers in `end_to_end/measurements.py` (unmerged): `interval`, `sign_permutation`, `holm`.
+- Existing helpers in `end_to_end/measurements.py`: `interval`, `sign_permutation`, `holm`.
 - Report results that go against the hypothesis with the same prominence.
 
 ## 6. Run manifest
