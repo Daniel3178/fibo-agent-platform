@@ -1,0 +1,8 @@
+[
+  {"id": "baseline", "label": "Entropy gate, reads h",
+   "path": "workspace/neural_SDE/analysis/synthetic_futures/paper_core_pair/baseline/seed_1/checkpoints/best-epoch=11.ckpt"},
+  {"id": "rv_features", "label": "Regional-variance gate, reads price features",
+   "path": "workspace/neural_SDE/analysis/synthetic_futures/paper_core_pair/regional_variance_gate_features/seed_1/checkpoints/best-epoch=15.ckpt"},
+  {"id": "joint", "label": "Joint model of four homebuilders",
+   "path": "workspace/neural_SDE/logs/train_neural_SDE_multi/viz_joint/checkpoints/best-06-val_loss=-8.1826_NEW_MoE_Multi.ckpt"}
+]
