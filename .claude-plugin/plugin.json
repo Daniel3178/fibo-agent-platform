@@ -1,0 +1,6 @@
+{
+  "name": "fibo",
+  "version": "0.1.0",
+  "description": "Skills and agents for the Fibonacci Neural SDE research workspace: model and gating knowledge, experiments, evaluation, the research paper, git flow and multi-agent orchestration.",
+  "author": { "name": "Daniel Ibrahimi" }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "sebx",
+  "owner": { "name": "Daniel Ibrahimi" },
+  "description": "Workspace plugins for the sebx Fibonacci Neural SDE project.",
+  "plugins": [
+    {
+      "name": "fibo",
+      "source": "./",
+      "description": "Skills and agents for the Fibonacci Neural SDE research workspace."
+    }
+  ]
+}
