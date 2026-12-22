@@ -7,7 +7,7 @@ Paths are relative to `fibonacci_neural_sde/`. Citations marked † were not re-
 | Piece | Where | What it does |
 |---|---|---|
 | Rollout | `experiments/neural_SDE/generate_samples.py` `_rollout_sde` (107-150) | Autoregressive Euler–Maruyama (EM) in normalised units. **Each step re-normalises the window**, and `x_next_original = x_next_norm·x_range + x_min`. The noise in price units is therefore σ·x_range, so a shock widens the range and raises later noise (a feedback loop). Prices are additive with no positivity constraint. |
-| Validity | `amgm/utils/common.py` `sanity_check_path` (771-793) | Standard mode **drops** invalid paths (`generate_samples.py:817-819`); MC mode keeps them with `is_valid`. Dropping them is a selection bias that favours the model. Report the invalid fraction as a metric. |
+| Validity | `amgm/utils/common.py` `sanity_check_path` (822-844) | Standard mode **drops** invalid paths (`generate_samples.py:817-819`); MC mode keeps them with `is_valid`. Dropping them is a selection bias that favours the model. Report the invalid fraction as a metric. |
 | Distribution / event fidelity | `experiments/neural_SDE/Statistical_comparison.ipynb` | FSM event histograms with a JS distance; mean return, variance and max drawdown (MDD) per issue; a one-sided paired Wilcoxon test against Vasicek. It runs from `experiments/neural_SDE/` and the variant is chosen in cell 2. |
 | TSTR | `experiments/neural_SDE/train_classification.py` | Trains the trend classifier on synthetic data and validates it on real data. Model type and synthetic share are hard-coded at lines 397-398. |
 | Temporal gate realism | `analyze_temporal_gating` (Exp 4) | Real vs synthetic gate switching and dwell times (see `gating.md`). |
@@ -71,4 +71,4 @@ Compute each item on held-out **test dates** (see §4), comparing real continuat
   - Lo, Mamaysky & Wang 2000, J. Finance†;
   - Chung & Bellotti 2021, https://arxiv.org/abs/2101.07410.
 - **The Fibonacci ratios themselves don't.** Tsinaslanidis, Guijarro & Voukelatos 2022 (Expert Syst. Appl. 187) found no difference between Fibonacci and non-Fibonacci zones; this is based on the abstract only.
-- **Ablation to run:** swap the ratios in `common.calculate_fibLevels` (9-34) for uniform levels (0.2/0.4/0.6/0.8) or random ones. Compare test NLL, event JS distances and gate–event alignment. Fix G1 in `known-issues.md` first, because otherwise the features are degenerate whatever the ratios are.
+- **Ablation to run:** swap the ratios in `common.calculate_fibLevels` (9-34) for uniform levels (0.2/0.4/0.6/0.8) or random ones. Compare test NLL, event JS distances and gate–event alignment. Fix KI-G1 in `known-issues.md` first, because otherwise the features are degenerate whatever the ratios are.

@@ -4,19 +4,21 @@ The hypothesis under test: the gating decision should depend on a few features, 
 
 Paths are relative to `fibonacci_neural_sde/`. Citations are in `literature.md`.
 
+> **Update.** Design A is implemented (`gate_inputs="features"`) and the step 0 probe has been run: balanced accuracy 0.370 from `price_v1`, 0.367 from `vol_only`, chance 0.333. That is the "all near chance" outcome in §3, so designs B to D have little to gain with the current labels. See `gating.md` §7.
+
 ## 1. Verdict
 
 **A classifier can help, but the reason differs from the hypothesis.**
 
 1. **The Fibonacci features are not drowned. They are empty.**
-   - `(x_t − L_k)/Δ` with `L_k = min + r_kΔ` equals `pos_in_range − r_k` whatever the scaling (known-issues G1). The 7 features are one number that `x_hist[:, -1]` already contains.
+   - `(x_t − L_k)/Δ` with `L_k = min + r_kΔ` equals `pos_in_range − r_k` whatever the scaling (known-issues KI-G1). The 7 features are one number that `x_hist[:, -1]` already contains.
    - They are 7 of the 23 gate-input dimensions, so they aren't outnumbered.
    - The real "drowning" is upstream. The regime cues (approach side, velocity, days in zone, volatility relative to range) must be pulled out of 252 raw inputs by an encoder trained only through μ and σ.
 2. **The likelihood gives the gate nothing to identify regimes with.**
    - Moment mixing plus |μ| ≪ σ means the gate mostly selects σ (`gating.md` §1).
    - Unsupervised regularisers can make gates sharp but not semantic. In the benchmark, contrast is ≤0.02 and MI(event; winner) ≤0.01.
    - Semantics must come from outside: labels, or gate inputs restricted to level and regime features.
-3. **The labels are sparse and partly use hindsight** (G14).
+3. **The labels are sparse and partly use hindsight** (KI-G14).
 
    | FSM label | Emitted at | Hindsight |
    |---|---|---|
@@ -24,12 +26,12 @@ Paths are relative to `fibonacci_neural_sde/`. Citations are in `literature.md`.
    | pullback (→ Bounce) / breakout (→ Break) | `exit + 9` (10 confirmation steps) | 9 days |
    | timeout | consolidation + 20 | none; dropped in Exp 2 |
 
-   - Exp 2 reads the gate at the **exit day** for Bounce and Break (`analysis.py:83`). The side price left on is already observable there; only the 9-day persistence is hindsight. So a causal classifier can learn much of the label, provided it gets an approach-side feature.
+   - Exp 2 reads the gate at the **exit day** for Bounce and Break (`analysis.py:87`). The side price left on is already observable there; only the 9-day persistence is hindsight. So a causal classifier can learn much of the label, provided it gets an approach-side feature.
    - Counts in one 55k-window run: 794 Bounce, 652 Hover, 198 Break. That is about 3% of windows labelled, with imbalance pullback > hover ≫ breakout.
 
 **Conditions for success:**
 - (a) The gate or classifier gets causal features that can actually predict the labels.
-- (b) Supervision is soft and annealed, or a KL prior, so the NLL can override it where an expert can't fit. For example, Hover's σ is capped at ≤0.021 (`mlp.py:261`) and can't model volatile "hover" windows.
+- (b) Supervision is soft and annealed, or a KL prior, so the NLL can override it where an expert can't fit. For example, Hover's σ is capped at ≤0.021 (`mlp.py:285`) and can't model volatile "hover" windows.
 - Expect some `val/loss_sde` cost. The question is how much.
 
 ## 2. Designs
@@ -43,7 +45,7 @@ Paths are relative to `fibonacci_neural_sde/`. Citations are in `literature.md`.
   - `amgm/data/neural_SDE.py` (`NeuralSDESample` 16-24; compute from raw windows before line 112, or invert via `sample_min`/`sample_range`);
   - `mlp.py` (`__init__` 191, `forward` 203-241);
   - `runner.py` (163-183);
-  - mirror in `generate_samples._compute_features`, `gating_diagnostics/statistics.window_features` (65-78) and `analysis.py:135`.
+  - mirror in `generate_samples._compute_features`, `gating_diagnostics/statistics.window_features` (65-78) and `analysis.py:149`.
 
 ### (B) Pre-trained event classifier (two-stage)
 - **Stage 1:** `C(g_t) → q_t` over {Bounce, Break, Hover, None}, using dense labels from the FSM `state_trace` (`return_state_trace=True`):
@@ -54,7 +56,7 @@ Paths are relative to `fibonacci_neural_sde/`. Citations are in `literature.md`.
 - **Stage 2:**
   - **B1 (frozen):** `π = q[:3]/Σq[:3]`.
   - **B2 (residual):** `π = q_None·π_learned + Σ_k q_k·e_k`, so the learned gate acts only where the classifier abstains.
-- **Infrastructure:** `MLPModel(input_length=|g|, hidden_sizes=(32,16), output_size=4)` (`mlp.py:5-18`), with a Lightning loop modelled on `train_classification.py`.
+- **Infrastructure:** `MLPModel(input_length=|g|, hidden_sizes=(32,16), output_size=4)` (`mlp.py:7-20`), with a Lightning loop modelled on `train_classification.py`.
 - **Pros:** guaranteed, interpretable semantics. Precedents: hard MoE, StableMoE distil-then-freeze, and Task-MoE / DEMix routing by labels.
 - **Cons:** it captures only the causally predictable part of the labels. Experts are forced onto data they can't fit. Label noise from the 0.02 tolerance passes straight through.
 
@@ -92,7 +94,7 @@ Paths are relative to `fibonacci_neural_sde/`. Citations are in `literature.md`.
      - **All near chance:** the labels aren't causally predictable, and supervised gating will only hurt the NLL.
      - **(iii) ≈ (iv) > prior, but gate alignment ≈ 0:** the information is present and the *objective* ignores it. Fix the objective first (mixture NLL).
 1. **Fix the evaluation:**
-   - make the FSM levels causal (frozen at entry) and use the same rolling-window scaling as the model (G13);
+   - make the FSM levels causal (frozen at entry) and use the same rolling-window scaling as the model (KI-G13);
    - use a time-based split, e.g. train ≤ 2017 and validate on 2018-2020, to match the Exp 2 window.
 2. **Arms:**
    - baseline (regional_variance);

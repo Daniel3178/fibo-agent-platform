@@ -4,16 +4,25 @@ Paths are relative to `fibonacci_neural_sde/`.
 
 ## 1. Gate design (`amgm/models/mlp.py`)
 
-- Input: the shared `h = [Z_t (16-d history encoding), f_t (7 fib distances)]` (line 238). There are no gate-specific inputs. `f_t` reduces to `pos_in_range − r_k` whatever the scaling (known-issues G1), so in practice the gate sees "history encoding + current position in the range". The features are not drowned by their dimensionality (7 of 23 dims); they simply carry no extra information. Velocity, volatility and window range relative to price are absent.
-- Network: `GateHead` (138-165), SwiGLU(64) → LN → residual → LN → Linear(3).
-- Output: `pi = softmax(logits / T)` (241). Routing is dense and soft: no top-k, no noise, no straight-through. K=3 is fixed: index 0 Bounce, 1 Break, 2 Hover.
+- Input: the shared `h = [Z_t (16-d history encoding), f_t (7 fib distances)]` (line 256). This is the default, `gate_inputs="h"`; the alternatives are below. `f_t` reduces to `pos_in_range − r_k` whatever the scaling (known-issues KI-G1), so in practice the gate sees "history encoding + current position in the range". The features are not drowned by their dimensionality (7 of 23 dims); they simply carry no extra information. Velocity, volatility and window range relative to price are absent from `h`.
+- **Gate-only inputs** (`amgm/models/neural_SDE/gate_features.py`, chosen in `model_cfg`; experts always read `h`):
+
+  | `gate_inputs` | Gate reads |
+  |---|---|
+  | `h` | `h` (original) |
+  | `features` | only `g_t` from `gate_feature_set` |
+  | `h+features` | both |
+
+  `price_v1` has 14 features: volatility-scaled distances to the 7 levels, an approach indicator, velocity over 1, 5 and 10 days, `log(σ20/σ60)`, log range over volatility, and days in the ±0.02 zone. `vol_only` keeps the two volatility features and serves as the control. Both are causal and need a window of at least 61 days.
+- Network: `GateHead` (140-167), SwiGLU(64) → LN → residual → LN → Linear(3).
+- Output: `pi = softmax(logits / T)` (259). Routing is dense and soft: no top-k, no noise, no straight-through. K=3 is fixed: index 0 Bounce, 1 Break, 2 Hover.
 - Use: `μ = Σπ_kμ_k`, `σ² = Σπ_kσ_k²`, so the gate is a moment-mixing weight, not a mixture responsibility.
 
 **Identifiability caveat.** The NLL only sees the mixed μ and σ. For drift, `π_k · softplus_k` products can trade off freely: a small π with a large expert magnitude is equivalent to a large π with a small magnitude. Nothing in the objective forces π to carry meaning. Hover's bounded σ ∈ [0.001, 0.021] is the only strongly distinctive expert, which is why the gate mostly behaves as a *volatility selector*. Formally, with L = ½log σ² + ½r²/σ², r = dx − μ, dt = 1:
 
   ∂L/∂π_k = ½(σ_k²/σ²)(1 − r²/σ²) − r·μ_k/σ²
 
-Because |μ_k| ≪ σ, the variance term dominates the gate gradient. Bounce and Break drift signs also agree whenever price moves away from the nearest level (G12).
+Because |μ_k| ≪ σ, the variance term dominates the gate gradient. Bounce and Break drift signs also agree whenever price moves away from the nearest level (KI-G12).
 
 ## 2. Loss and regularisers
 
@@ -53,10 +62,10 @@ Metric definitions are in `statistics.py`:
 
 Exp 2 details:
 - Segments are non-overlapping, 100 steps, 2018-01-01 to 2020-12-31 (`analysis.py` `segment_origins`). **This overlaps the training period.**
-- Event mapping: pullback → Bounce, breakout → Break, hover → Hover (`analysis.py:19`).
+- Event mapping: pullback → Bounce, breakout → Break, hover → Hover (`analysis.py:23`).
 - The gate is read at exit for Bounce/Break and at hover emission for Hover. FSM labels need up to 10 days of confirmation, so the labels use hindsight.
 
-Exp 3 does not exist on `main`.
+Exp 3 is the multi-asset ablation (`fibo:joint-model`). Exp 5 is the end-to-end pipeline, on the unmerged branch.
 
 There is also `compare.py`, used by the benchmark notebook. Its `summary_table` "Winner Share" column is Bounce only.
 
@@ -75,7 +84,7 @@ Quick health summary of any run or benchmark folder:
 | Uniform-soft (uninformative mixing) | Normalised entropy ≥0.85, confidence <0.6, per-expert variance ≈0.01 | `uniform-soft` |
 | Non-semantic specialisation | The gate is sharp and balanced, but its mean on Bounce, Break and Hover events barely differs (contrast <0.05) | `non-semantic` |
 
-## 6. Current state (benchmark `20261004_185041`, seed 1, 20 epochs)
+## 6. Experiment A: regulariser benchmark (`20261004_185041`, seed 1, 20 epochs)
 
 Reproduced with `gate_health.py`. Validation is the last epoch; "real" means Exp 2 on 2018-20.
 
@@ -91,5 +100,36 @@ What this shows:
 0. Input dependence I(X;E)/log 3 (`gate_health` `val_mi_input_expert`) is 0.035 for baseline, 0.068 for adaptive_entropy, 0.053 for temperature, 0.044 for AE+temperature and 0.991 for regional_variance.
 1. Entropy-family regularisers move *which* expert wins, but leave gates near-uniform. Winner shares on those near-uniform gates are fragile, and they flip between validation and real data.
 2. `regional_variance` is the only variant that produces sharp, balanced routing. It costs about 0.03 nats of `loss_sde`, and its routing is unrelated to Fibonacci events.
-3. **No variant gives semantic gating.** The gate carries about 1% or less of the information about the event label. The bottleneck is the inputs and the objective (`improving-gating.md`), not the regulariser strength.
+3. **No variant gives semantic gating.** The gate carries about 1% or less of the information about the event label. The regulariser sets how sharp and balanced the gate is, not what it is about.
 4. Everything above comes from one seed. Treat differences of about 0.01 in `loss_sde` as noise until multi-seed results exist.
+
+A later rerun (`20261108_114018`, in `study/summary.md` §7) gives the same verdicts with slightly different numbers.
+
+## 7. Experiment B: gate inputs (3 seeds, same 100 stocks)
+
+Mean ± sd. "RV" is `regional_variance`. Full tables: `study/gate_input_features_results.md` and `study/summary.md` §8 in `fibo-agent-platform`.
+
+| Variant | `val_loss_sde` | entropy | event MI | event contrast | real winners B/Br/H | sd of winners |
+|---|---|---|---|---|---|---|
+| baseline | −2.470 ± 0.087 | 0.882 | 0.003 | 0.008 ± 0.002 | .12/.38/.50 | .21/.42/.44 |
+| baseline + features | **−2.521** ± 0.094 | 0.607 | 0.001 | 0.016 ± 0.006 | .00/.00/1.00 | 0 |
+| RV | −2.478 ± 0.072 | 0.012 | 0.003 | 0.000 ± 0.037 | .33/.41/.26 | .09/.20/.23 |
+| **RV + features** | −2.500 ± 0.082 | 0.021 | 0.009 | **0.052** ± 0.017 | .34/.40/.26 | **.01/.01/.00** |
+| RV, `h+features` | −2.464 ± 0.064 | 0.025 | 0.003 | 0.018 ± 0.039 | .36/.33/.31 | .04/.07/.09 |
+| RV, `vol_only` | −2.308 ± 0.288 | 0.060 | **0.027** | 0.048 ± 0.101 | .37/.36/.27 | .04/.12/.12 |
+
+1. Features without a regulariser improve the fit on every seed (−0.051 ± 0.014), but Hover wins everywhere. The gate becomes a volatility dial.
+2. RV + features gives the same split on every seed. The split follows **price bands**, not events.
+3. `vol_only` matches it on the event metrics, so the event signal is no more than volatility provides.
+4. A direct classifier of the event label reaches balanced accuracy 0.370 from `price_v1` and 0.367 from `vol_only`, against 0.333 for chance. The labels are barely predictable without hindsight.
+
+## 8. Held-out evaluation
+
+From the course report, section "Held-out synthetic futures" (code in `analysis/synthetic_futures/`, unmerged). 648 origins on later dates and on unseen stocks, RV + features against the original gate:
+
+- **Gate alignment is at chance.** Matching-expert lift +0.012 (95% CI −0.006 to 0.030) on later dates and −0.003 on unseen stocks. Balanced accuracy 0.344 and 0.329, chance is 0.333.
+- **Calibration improves.** Coverage of the 90% band rises from 0.832 to 0.857.
+- **Forecast error does not improve.** Median CRPS is 0.149 against 0.146, the same as a volatility-matched GBM (0.149).
+- **Real prices show no clustering at Fibonacci levels.**
+
+**What to say:** the gate can be made sharp, balanced and reproducible, and this improves calibration. It does not identify Bounce, Break and Hover events. The remaining cause is the objective: under moment mixing, nothing rewards telling Bounce from Break (`improving-gating.md` items 1 and 3).
