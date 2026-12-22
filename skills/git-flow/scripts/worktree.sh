@@ -53,12 +53,15 @@ ENV
 remove() {
   local wt; wt=$(path_for "$1")
   [[ -d "$wt" ]] || { echo "worktree.sh: no worktree at $wt" >&2; exit 1; }
-  if [[ -n "$(git -C "$wt" status --porcelain)" ]]; then
+  local changes
+  # Untracked files in the output folders are handled below, as outputs.
+  changes=$(git -C "$wt" status --porcelain --untracked-files=all | grep -vE '^\?\? "?(Data/Synthetic|workspace|Results)/' || true)
+  if [[ -n "$changes" ]]; then
     echo "worktree.sh: uncommitted work in $wt; commit it or ask the user" >&2
-    git -C "$wt" status --short >&2
+    echo "$changes" >&2
     exit 1
   fi
-  # Ignored files (synthetic data, checkpoints, logs) would be lost, so report them first.
+  # Untracked files (synthetic data, checkpoints, logs) would be lost, so report them first.
   local outputs
   outputs=$(find "$wt/Data/Synthetic" "$wt/workspace" "$wt/Results" -type f 2>/dev/null \
     | while read -r f; do git -C "$wt" ls-files --error-unmatch "$f" >/dev/null 2>&1 || echo "$f"; done || true)
