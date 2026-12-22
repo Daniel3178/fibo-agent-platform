@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fibonacci Neural SDE, live</title>
+<style>/*{{STYLE}}*/</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Fibonacci Neural SDE</h1>
+    <p>One year of prices goes in, a distribution for tomorrow comes out. Click any part to see its math.</p>
+  </div>
+  <div class="views" role="group" aria-label="Model">
+    <button type="button" data-view="single" aria-pressed="true">Single asset</button>
+    <button type="button" data-view="joint" aria-pressed="false">Portfolio</button>
+  </div>
+</header>
+<main>
+  <section class="stage" aria-label="Network diagram">
+    <div class="canvas"><svg id="net" viewBox="0 0 1240 700" role="group" aria-label="Diagram of the network. Tab through the parts and press Enter to open one."></svg></div>
+    <div class="tour">
+      <button type="button" id="play" class="primary">Walk through</button>
+      <button type="button" id="prev" aria-label="Previous step">Back</button>
+      <button type="button" id="next" aria-label="Next step">Next</button>
+      <p id="caption" aria-live="polite"></p>
+    </div>
+    <div class="controls">
+      <label id="model-field">Trained model <select id="model"></select></label>
+      <div class="sliders" id="sliders"></div>
+      <div class="actions">
+        <button type="button" id="shuffle">New history</button>
+        <button type="button" id="roll">Roll out 60 days</button>
+        <span id="ablations">
+          <label class="check"><input type="checkbox" id="use-context" checked> Portfolio context</label>
+          <label class="check"><input type="checkbox" id="use-corr" checked> Learned correlation</label>
+        </span>
+      </div>
+      <p class="note" id="note"></p>
+    </div>
+  </section>
+  <aside id="detail" aria-label="Details" tabindex="-1"></aside>
+</main>
+<script type="application/json" id="content">/*{{CONTENT}}*/</script>
+<script type="application/json" id="models">/*{{MODELS}}*/</script>
+<script>/*{{SCRIPTS}}*/</script>
+</body>
+</html>
